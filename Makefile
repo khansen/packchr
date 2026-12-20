@@ -1,7 +1,8 @@
 INSTALL = install
-CFLAGS = -Wall -g
+CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Wconversion -g
 LFLAGS =
 OBJS = packchr.o
+PYTHON ?= python3
 
 prefix = /usr/local
 datarootdir = $(prefix)/share
@@ -29,6 +30,9 @@ packchr: $(OBJS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
+
+test: packchr
+	$(PYTHON) tests/test_packchr.py
 
 install: packchr
 	@echo "Installing binary to $(bindir)"
@@ -87,4 +91,4 @@ doc: packchr-refentry.docbook
 clean:
 	rm -f $(OBJS) packchr packchr.exe
 
-.PHONY: clean install uninstall doc
+.PHONY: clean test install uninstall doc

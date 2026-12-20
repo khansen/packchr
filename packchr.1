@@ -2,12 +2,12 @@
 .\"     Title: packchr
 .\"    Author: Kent Hansen
 .\" Generator: DocBook XSL Stylesheets vsnapshot <http://docbook.sf.net/>
-.\"      Date: 11/09/2025
+.\"      Date: 12/20/2026
 .\"    Manual: packchr
 .\"    Source: packchr 1.0
 .\"  Language: English
 .\"
-.TH "PACKCHR" "1" "11/09/2025" "packchr 1\&.0" "packchr"
+.TH "PACKCHR" "1" "12/20/2026" "packchr 1\&.0" "packchr"
 .\" -----------------------------------------------------------------
 .\" * Define some portability stuff
 .\" -----------------------------------------------------------------
@@ -52,19 +52,16 @@ and a nametable file indexing the unique tiles (0=A, 1=B, and so on):
 .PP
 \fB\-\-nametable\-base\fR=\fInum\fR
 .RS 4
-Use
+Number the packed tiles consecutively starting at
 \fInum\fR
-as nametable base tile index; i\&.e\&. the first tile will be referenced as
-\fInum\fR
-in the nametable, the second as
-\fInum\fR+1, etc\&.; by default the nametable base is 0\&.
+(0 to 255, default 0)\&. If an index exceeds 255, packchr warns once and the indexes wrap around to 0\&.
 .RE
 .PP
 \fB\-\-null\-tile\fR=\fInum\fR
 .RS 4
 Use
 \fInum\fR
-as implicit null tile index; that is, don\*(Aqt produce any character data for a \*(Aqblank\*(Aq tile\&.
+(0 to 255) for every blank tile and omit blank tiles from the packed CHR\&. A blank tile contains 16 zero bytes\&. Choose an index outside the range used by the packed tiles\&.
 .RE
 .PP
 \fB\-\-character\-output\fR=\fIfile\fR
@@ -76,9 +73,9 @@ packchr\&.chr\&.
 .PP
 \fB\-\-character\-size\fR=\fIsize\fR
 .RS 4
-Pad the resulting character data to
+Pad the packed CHR with zeros to at least
 \fIsize\fR
-bytes if necessary\&.
+bytes\&. Smaller values leave the packed data intact\&.
 .RE
 .PP
 \fB\-\-nametable\-output\fR=\fIfile\fR
@@ -108,9 +105,12 @@ Give a short usage message\&.
 Print program version\&.
 .RE
 .SH "FILES"
+.SS "Input"
+.PP
+Each tile occupies 16 bytes\&. If the last tile is incomplete, packchr warns and ignores the trailing bytes\&.
 .SS "Output"
 .PP
-The packchr output consists of two parts: One is the character data, stripped of duplicate tiles\&. The other part is the nametable data, which is a series of bytes containing tile indexes\&. Together, these two pieces of data can be used to reconstruct the original graphic (the input to packchr)\&.
+Use distinct filenames for the two outputs\&. The packed CHR contains unique tiles in the order they first appear\&. The nametable contains one byte per input tile, giving its index so the original graphic can be reconstructed\&.
 .SH "EXAMPLES"
 .PP
 To pack

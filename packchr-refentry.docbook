@@ -69,10 +69,9 @@ and a nametable file indexing the unique tiles (0=A, 1=B, and so on):
 </term>
 <listitem>
 <para>
-Use <parameter>num</parameter> as nametable base tile index; i.e. the
-first tile will be referenced as <parameter>num</parameter> in the
-nametable, the second as <parameter>num</parameter>+1, etc.; by
-default the nametable base is 0.
+Number the packed tiles consecutively starting at <parameter>num</parameter>
+(0 to 255, default 0). If an index exceeds 255, packchr warns once
+and the indexes wrap around to 0.
 </para>
 </listitem>
 </varlistentry>
@@ -83,8 +82,9 @@ default the nametable base is 0.
 </term>
 <listitem>
 <para>
-Use <parameter>num</parameter> as implicit null tile index; that is,
-don't produce any character data for a 'blank' tile.
+Use <parameter>num</parameter> (0 to 255) for every blank tile and
+omit blank tiles from the packed CHR. A blank tile contains 16 zero
+bytes. Choose an index outside the range used by the packed tiles.
 </para>
 </listitem>
 </varlistentry>
@@ -108,8 +108,8 @@ data will be written to <literal>packchr.chr</literal>.
 </term>
 <listitem>
 <para>
-Pad the resulting character data to <parameter>size</parameter> bytes if
-necessary.
+Pad the packed CHR with zeros to at least <parameter>size</parameter>
+bytes. Smaller values leave the packed data intact.
 </para>
 </listitem>
 </varlistentry>
@@ -176,13 +176,19 @@ Print program version.
 <refsect1>
 <title>Files</title>
 <refsect2>
+<title>Input</title>
+<para>
+Each tile occupies 16 bytes. If the last tile is incomplete, packchr
+warns and ignores the trailing bytes.
+</para>
+</refsect2>
+<refsect2>
 <title>Output</title>
 <para>
-The packchr output consists of two parts: One is the character data,
-stripped of duplicate tiles. The other part is the nametable data,
-which is a series of bytes containing tile indexes. Together, these
-two pieces of data can be used to reconstruct the original graphic
-(the input to packchr).
+Use distinct filenames for the two outputs. The packed CHR contains
+unique tiles in the order they first appear. The nametable contains
+one byte per input tile, giving its index so the original graphic can
+be reconstructed.
 </para>
 </refsect2>
 </refsect1>

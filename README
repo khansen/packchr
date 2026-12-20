@@ -7,6 +7,9 @@ NES.
 
 See INSTALL for installation instructions.
 
+Run "make test" to build packchr and run the command-line tests with
+Python 3. The tests use only the Python standard library.
+
 See doc/index.html for documentation, or do "man packchr" after
 installation.
 
