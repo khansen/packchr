@@ -22,15 +22,15 @@ and a nametable file indexing the unique tiles (0=A, 1=B, and so on):
 </p></div><div class="refsect1"><a name="id1338"></a><h2>Options</h2><div class="variablelist"><dl class="variablelist"><dt><span class="term">
 <code class="option">--nametable-base</code>=<em class="parameter"><code>num</code></em>
 </span></dt><dd><p>
-Use <em class="parameter"><code>num</code></em> as nametable base tile index; i.e. the
-first tile will be referenced as <em class="parameter"><code>num</code></em> in the
-nametable, the second as <em class="parameter"><code>num</code></em>+1, etc.; by
-default the nametable base is 0.
+Number the packed tiles consecutively starting at <em class="parameter"><code>num</code></em>
+(0 to 255, default 0). If an index exceeds 255, packchr warns once
+and the indexes wrap around to 0.
 </p></dd><dt><span class="term">
 <code class="option">--null-tile</code>=<em class="parameter"><code>num</code></em>
 </span></dt><dd><p>
-Use <em class="parameter"><code>num</code></em> as implicit null tile index; that is,
-don't produce any character data for a 'blank' tile.
+Use <em class="parameter"><code>num</code></em> (0 to 255) for every blank tile and
+omit blank tiles from the packed CHR. A blank tile contains 16 zero
+bytes. Choose an index outside the range used by the packed tiles.
 </p></dd><dt><span class="term">
 <code class="option">--character-output</code>=<em class="parameter"><code>file</code></em>
 </span></dt><dd><p>
@@ -40,8 +40,8 @@ data will be written to <code class="literal">packchr.chr</code>.
 </p></dd><dt><span class="term">
 <code class="option">--character-size</code>=<em class="parameter"><code>size</code></em>
 </span></dt><dd><p>
-Pad the resulting character data to <em class="parameter"><code>size</code></em> bytes if
-necessary.
+Pad the packed CHR with zeros to at least <em class="parameter"><code>size</code></em>
+bytes. Smaller values leave the packed data intact.
 </p></dd><dt><span class="term">
 <code class="option">--nametable-output</code>=<em class="parameter"><code>file</code></em>
 </span></dt><dd><p>
@@ -63,13 +63,15 @@ Give a short usage message.
 <code class="option">--version</code>
 </span></dt><dd><p>
 Print program version.
-</p></dd></dl></div></div><div class="refsect1"><a name="id1339"></a><h2>Files</h2><div class="refsect2"><a name="id1340"></a><h3>Output</h3><p>
-The packchr output consists of two parts: One is the character data,
-stripped of duplicate tiles. The other part is the nametable data,
-which is a series of bytes containing tile indexes. Together, these
-two pieces of data can be used to reconstruct the original graphic
-(the input to packchr).
-</p></div></div><div class="refsect1"><a name="id1341"></a><h2>Examples</h2><p>
+</p></dd></dl></div></div><div class="refsect1"><a name="id1339"></a><h2>Files</h2><div class="refsect2"><a name="id1340"></a><h3>Input</h3><p>
+Each tile occupies 16 bytes. If the last tile is incomplete, packchr
+warns and ignores the trailing bytes.
+</p></div><div class="refsect2"><a name="id1341"></a><h3>Output</h3><p>
+Use distinct filenames for the two outputs. The packed CHR contains
+unique tiles in the order they first appear. The nametable contains
+one byte per input tile, giving its index so the original graphic can
+be reconstructed.
+</p></div></div><div class="refsect1"><a name="id1342"></a><h2>Examples</h2><p>
 To pack <code class="literal">myimage.chr</code>:
 </p><p>
 <strong class="userinput"><code>
@@ -87,6 +89,6 @@ To pack <code class="literal">myimage.chr</code> and transpose the tile indexes 
 <strong class="userinput"><code>
 packchr --nametable-base=0x80 myimage.chr
 </code></strong>
-</p></div><div class="refsect1"><a name="id1342"></a><h2>See Also</h2><p>
+</p></div><div class="refsect1"><a name="id1343"></a><h2>See Also</h2><p>
 packnam(1)
 </p></div></div></body></html>

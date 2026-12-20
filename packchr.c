@@ -15,15 +15,19 @@
     along with packchr.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
-static char program_version[] = "packchr 1.0";
+#define TILE_SIZE 16
+
+static const char program_version[] = "packchr 1.0";
 
 /* Prints usage message and exits. */
-static void usage()
+static void usage(void)
 {
     printf(
         "Usage: packchr [--nametable-base=NUM] [--null-tile=NUM]\n"
@@ -35,21 +39,18 @@ static void usage()
 }
 
 /* Prints help message and exits. */
-static void help()
+static void help(void)
 {
     printf("Usage: packchr [OPTION...] FILE\n"
            "packchr finds the unique tiles in a NES character (CHR) file.\n\n"
            "Options:\n\n"
-           "  --nametable-base=NUM            Use NUM as nametable base tile index;\n"
-           "                                  i.e. the first tile will be referenced\n"
-           "                                  as NUM in the nametable, the second as\n"
-           "                                  NUM+1, etc.; by default NUM is 0\n"
-           "  --null-tile=NUM                 Use NUM as implicit null tile index; that is,\n"
-           "                                  don't produce any character data for a 'blank' tile\n"
+           "  --nametable-base=NUM            Index of the first packed tile (0 to 255, default 0)\n"
+           "  --null-tile=NUM                 Reference blank tiles at NUM (0 to 255)\n"
+           "                                  and omit them from the packed CHR\n"
            "  --character-output=FILE         Store packed CHR in FILE\n"
            "  --character-size=SIZE           Pad to SIZE bytes if necessary\n"
            "  --nametable-output=FILE         Store nametable in FILE\n"
-           "  --verbose                       Print progress information to standard output\n"  
+           "  --verbose                       Print progress information to standard output\n"
            "  --help                          Give this help list\n"
            "  --usage                         Give a short usage message\n"
            "  --version                       Print program version\n");
@@ -57,208 +58,219 @@ static void help()
 }
 
 /* Prints version and exits. */
-static void version()
+static void version(void)
 {
     printf("%s\n", program_version);
     exit(0);
 }
 
-/* Packs character data. */
-void pack_chr(const char *chr_in, int sz_in, int null_tile, int nametable_base,
-              char **chr_out, long *sz_out, unsigned char *nametable)
+static long parse_number(const char *name, const char *value, long max)
 {
-    static const char null_tile_data[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-    long buf_sz = 0;
-    long pos_in = 0;
-    long pos_out = 0;
-    long nametable_pos = 0;
-    int warn_wraparound = 1;
-    *chr_out = 0;
-    while (pos_in < sz_in) {
-	long i;
-	const char *tile_in = &chr_in[pos_in];
-	const int is_null_tile = !memcmp(tile_in, null_tile_data, 16);
-	if (!is_null_tile || (null_tile == -1)) {
-	    /* See if tile is equal to one we already recorded */
-	    for (i = 0; i < pos_out; i += 16) {
-		if (!memcmp(tile_in, &(*chr_out)[i], 16))
-		    break;
-	    }
-	    if (i == pos_out) {
-		/* Add tile */
-		if (pos_out == buf_sz) {
-		    buf_sz += 1024;
-		    *chr_out = realloc(*chr_out, buf_sz);
-		    assert(*chr_out);
-		}
-		memcpy(&(*chr_out)[pos_out], tile_in, 16);
-		pos_out += 16;
-	    }
-	    int tile_index = (i / 16) + nametable_base;
-	    if ((tile_index >= 256) && warn_wraparound) {
-		fprintf(stderr, "packchr: warning: tile index >= 256 (wrap-around); "
-			"you should reduce the size and/or detail of the input and retry\n");
-		warn_wraparound = 0;
-	    }
-	    nametable[nametable_pos] = (unsigned char)tile_index;
-	} else {
-	    nametable[nametable_pos] = (unsigned char)null_tile;
-	}
-	++nametable_pos;
-	pos_in += 16;
+    char *end;
+    errno = 0;
+    long number = strtol(value, &end, 0);
+    if (errno == ERANGE || end == value || *end || number < 0 || number > max) {
+        fprintf(stderr, "packchr: invalid %s `%s' (expected 0 to %ld)\n",
+                name, value, max);
+        exit(EXIT_FAILURE);
     }
-    *sz_out = pos_out;
-    assert((sz_in/16) == nametable_pos);
+    return number;
 }
 
-/**
- * Program entrypoint.
- */
+/* Compact the first occurrence of each tile into the front of the input. */
+static size_t pack_chr(unsigned char *chr, size_t count, int null_tile,
+                       size_t nametable_base, unsigned char *nametable)
+{
+    static const unsigned char blank[TILE_SIZE] = {0};
+    size_t unique = 0;
+    int warned = 0;
+
+    for (size_t i = 0; i < count; ++i) {
+        const unsigned char *tile = chr + i * TILE_SIZE;
+        if (null_tile >= 0 && !memcmp(tile, blank, TILE_SIZE)) {
+            nametable[i] = (unsigned char)null_tile;
+            continue;
+        }
+
+        size_t index = 0;
+        while (index < unique && memcmp(tile, chr + index * TILE_SIZE, TILE_SIZE))
+            ++index;
+        if (index == unique) {
+            /* A new tile can only move to an earlier, already processed slot. */
+            if (index != i)
+                memcpy(chr + index * TILE_SIZE, tile, TILE_SIZE);
+            ++unique;
+        }
+
+        index += nametable_base;
+        if (index > 255 && !warned) {
+            fprintf(stderr, "packchr: warning: tile index >= 256 (wrap-around). "
+                    "Reduce the size or detail of the input and retry.\n");
+            warned = 1;
+        }
+        nametable[i] = (unsigned char)index;
+    }
+    return unique;
+}
+
+static unsigned char *read_chr(const char *filename, size_t *tile_count)
+{
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) {
+        fprintf(stderr, "packchr: failed to open `%s' for reading\n", filename);
+        return NULL;
+    }
+
+    unsigned char *data = NULL;
+    size_t size = 0;
+    size_t capacity = 4096;
+    for (;;) {
+        unsigned char *buffer = realloc(data, capacity);
+        if (!buffer) {
+            fprintf(stderr, "packchr: failed to allocate memory for `%s'\n", filename);
+            free(data);
+            fclose(fp);
+            return NULL;
+        }
+        data = buffer;
+        size += fread(data + size, 1, capacity - size, fp);
+        if (size < capacity)
+            break;
+        if (capacity > SIZE_MAX / 2) {
+            fprintf(stderr, "packchr: input too large\n");
+            free(data);
+            fclose(fp);
+            return NULL;
+        }
+        capacity *= 2;
+    }
+    int read_error = ferror(fp);
+    if (fclose(fp) != 0 || read_error) {
+        fprintf(stderr, "packchr: failed to read contents of `%s'\n", filename);
+        free(data);
+        return NULL;
+    }
+
+    if (size % TILE_SIZE)
+        fprintf(stderr, "packchr: warning: `%s' is not a multiple of 16 bytes\n", filename);
+    *tile_count = size / TILE_SIZE;
+    return data;
+}
+
+static int write_file(const char *filename, const unsigned char *data,
+                      size_t size, size_t min_size)
+{
+    static const unsigned char zeros[4096] = {0};
+    FILE *fp = fopen(filename, "wb");
+    if (!fp) {
+        fprintf(stderr, "packchr: failed to open `%s' for writing\n", filename);
+        return 0;
+    }
+
+    int failed = fwrite(data, 1, size, fp) != size;
+    while (!failed && size < min_size) {
+        size_t chunk = min_size - size;
+        if (chunk > sizeof zeros)
+            chunk = sizeof zeros;
+        failed = fwrite(zeros, 1, chunk, fp) != chunk;
+        size += chunk;
+    }
+    if (fclose(fp) != 0 || failed) {
+        fprintf(stderr, "packchr: failed to write `%s'\n", filename);
+        return 0;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
-    char *chr_in;
-    char *chr_out;
-    long sz_in;
-    long sz_out;
-    unsigned char *nametable;
-    int nametable_sz;
-    int nametable_base = 0;
-    const char *input_filename = 0;
-    const char *character_output_filename = 0;
-    const char *nametable_output_filename = 0;
+    const char *input_filename = NULL;
+    const char *character_output_filename = "packchr.chr";
+    const char *nametable_output_filename = "packchr.nam";
+    size_t nametable_base = 0;
     int null_tile = -1;
-    long pad_sz = -1;
+    size_t pad_sz = 0;
     int verbose = 0;
-    /* Process arguments. */
-    {
-        char *p;
-        while ((p = *(++argv))) {
-            if (!strncmp("--", p, 2)) {
-                const char *opt = &p[2];
-                if (!strncmp("nametable-base=", opt, 15)) {
-                    nametable_base = strtol(&opt[15], 0, 0);
-                    if (nametable_base < 0 || nametable_base >= 256) {
-                        fprintf(stderr, "packchr: nametable base must be in range 0..255\n");
-                        return(-1);
-                    }
-                } else if (!strncmp("character-output=", opt, 17)) {
-                    character_output_filename = &opt[17];
-                } else if (!strncmp("character-size=", opt, 15)) {
-                    pad_sz = strtol(&opt[15], 0, 0);
-                    if (pad_sz < 0) {
-                        fprintf(stderr, "packchr: character size must be a positive integer\n");
-                        return(-1);
-                    }
-                } else if (!strncmp("nametable-output=", opt, 17)) {
-                    nametable_output_filename = &opt[17];
-                } else if (!strncmp("null-tile=", opt, 10)) {
-                    null_tile = strtol(&opt[10], 0, 0);
-                    if (null_tile < 0 || null_tile >= 256) {
-                        fprintf(stderr, "packchr: null tile must be in range 0..255\n");
-                        return(-1);
-                    }
-                } else if (!strcmp("verbose", opt)) {
-                    verbose = 1;
-                } else if (!strcmp("help", opt)) {
-                    help();
-                } else if (!strcmp("usage", opt)) {
-                    usage();
-                } else if (!strcmp("version", opt)) {
-                    version();
-                } else {
-                    fprintf(stderr, "packchr: unrecognized option `%s'\n"
-			    "Try `packchr --help' or `packchr --usage' for more information.\n", p);
-                    return(-1);
-                }
-            } else {
-                input_filename = p;
-            }
+
+    for (int i = 1; i < argc; ++i) {
+        const char *p = argv[i];
+        if (!strncmp("--nametable-base=", p, 17)) {
+            nametable_base = (size_t)parse_number("nametable base", p + 17, 255);
+        } else if (!strncmp("--character-output=", p, 19)) {
+            character_output_filename = p + 19;
+        } else if (!strncmp("--character-size=", p, 17)) {
+            pad_sz = (size_t)parse_number("character size", p + 17, LONG_MAX);
+        } else if (!strncmp("--nametable-output=", p, 19)) {
+            nametable_output_filename = p + 19;
+        } else if (!strncmp("--null-tile=", p, 12)) {
+            null_tile = (int)parse_number("null tile", p + 12, 255);
+        } else if (!strcmp("--verbose", p)) {
+            verbose = 1;
+        } else if (!strcmp("--help", p)) {
+            help();
+        } else if (!strcmp("--usage", p)) {
+            usage();
+        } else if (!strcmp("--version", p)) {
+            version();
+        } else if (!strncmp("--", p, 2)) {
+            fprintf(stderr, "packchr: unrecognized option `%s'\n"
+                    "Try `packchr --help' or `packchr --usage' for more information.\n", p);
+            return EXIT_FAILURE;
+        } else if (input_filename) {
+            fprintf(stderr, "packchr: expected a single input file\n");
+            return EXIT_FAILURE;
+        } else {
+            input_filename = p;
         }
     }
 
     if (!input_filename) {
         fprintf(stderr, "packchr: no filename given\n"
-                        "Try `packchr --help' or `packchr --usage' for more information.\n");
-        return(-1);
+                "Try `packchr --help' or `packchr --usage' for more information.\n");
+        return EXIT_FAILURE;
     }
-
-    /* Read CHR */
-    if (verbose)
-        fprintf(stdout, "reading `%s'\n", input_filename);
-    {
-        FILE *fp = fopen(input_filename, "rb");
-        if (!fp) {
-            fprintf(stderr, "packchr: failed to open `%s' for reading\n", input_filename);
-            return(-1);
-        }
-
-        fseek(fp, 0, SEEK_END);
-        sz_in = ftell(fp);
-        fseek(fp, 0, SEEK_SET);
-        if ((sz_in & 15) != 0) {
-            fprintf(stderr, "packchr: warning: `%s' is not a multiple of 16 bytes\n", input_filename);
-            sz_in &= ~15;
-        }
-        chr_in = (char *)malloc(sz_in);
-        nametable_sz = sz_in / 16;
-        nametable = (unsigned char *)malloc(nametable_sz);
-        if (!chr_in || !nametable) {
-            fprintf(stderr, "packchr: failed to allocate memory for `%s'\n", input_filename);
-            return(-1);
-        }
-        if (fread(chr_in, 1, sz_in, fp) != sz_in) {
-            fprintf(stderr, "packchr: failed to read contents of `%s'\n", input_filename);
-            return(-1);
-        }
-        fclose(fp);
-    }
-    if (verbose)
-        fprintf(stdout, "read %ld tile(s) (%ld bytes)\n", sz_in/16, sz_in);
-
-    if (!character_output_filename)
-        character_output_filename = "packchr.chr";
-    if (!nametable_output_filename)
-        nametable_output_filename = "packchr.nam";
-
-    /* Create packed CHR and nametable */
-    if (verbose)
-        fprintf(stdout, "processing\n");
-    pack_chr(chr_in, sz_in, null_tile, nametable_base, &chr_out, &sz_out, nametable);
-
-    /* Write CHR */
-    if (verbose) {
-        fprintf(stdout, "writing CHR to `%s'; %ld tile(s) (%ld bytes)\n",
-                character_output_filename, sz_out/16, sz_out);
-    }
-    {
-        FILE *fp = fopen(character_output_filename, "wb");
-        fwrite(chr_out, 1, sz_out, fp);
-        if (pad_sz != -1) {
-            if (pad_sz > sz_out) {
-                long i;
-                for (i = sz_out; i < pad_sz; ++i)
-                    fputc(0, fp);
-            }
-        }
-        fclose(fp);
-    }
-
-    /* Write nametable */
-    if (verbose)
-        fprintf(stdout, "writing nametable to `%s' (%d bytes)\n", nametable_output_filename, nametable_sz);
-    {
-        FILE *fp = fopen(nametable_output_filename, "wb");
-        fwrite(nametable, 1, nametable_sz, fp);
-        fclose(fp);
+    if (!strcmp(character_output_filename, nametable_output_filename)) {
+        fprintf(stderr, "packchr: character and nametable output files must differ\n");
+        return EXIT_FAILURE;
     }
 
     if (verbose)
-        fprintf(stdout, "compressed size: %ld%%\n", (sz_out*100) / sz_in);
+        printf("reading `%s'\n", input_filename);
+    size_t count;
+    unsigned char *chr = read_chr(input_filename, &count);
+    if (!chr)
+        return EXIT_FAILURE;
+    unsigned char *nametable = malloc(count ? count : 1);
+    if (!nametable) {
+        fprintf(stderr, "packchr: failed to allocate memory for nametable\n");
+        free(chr);
+        return EXIT_FAILURE;
+    }
 
-    free(chr_in);
-    free(chr_out);
+    if (verbose)
+        printf("read %zu tile(s) (%zu bytes)\nprocessing\n", count, count * TILE_SIZE);
+    size_t unique = pack_chr(chr, count, null_tile, nametable_base, nametable);
+    if (verbose)
+        printf("writing CHR to `%s' (%zu tile(s), %zu bytes)\n",
+               character_output_filename, unique, unique * TILE_SIZE);
+    int ok = write_file(character_output_filename, chr, unique * TILE_SIZE, pad_sz);
+    if (ok) {
+        if (verbose)
+            printf("writing nametable to `%s' (%zu bytes)\n", nametable_output_filename, count);
+        ok = write_file(nametable_output_filename, nametable, count, 0);
+    }
+    free(chr);
     free(nametable);
+    if (!ok)
+        return EXIT_FAILURE;
 
-    /* Success */
+    if (verbose) {
+        if (count) {
+            double percent = 100.0 * (double)unique / (double)count;
+            printf("compressed size: %u%%\n", (unsigned int)percent);
+        } else {
+            printf("compressed size: 0 B (empty input)\n");
+        }
+    }
     return 0;
 }
